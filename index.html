@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>本格的・新聞メーカー（完全固定版）</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;700;900&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        /* 基本設定：明朝体ベース */
+        body {
+            font-family: 'Noto Serif JP', serif;
+            background-color: #e5e7eb;
+            color: #111827;
+            /* 印刷時に背景を強制表示 */
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+
+        /* 編集要素のハイライトと空欄対策 */
+        [contenteditable="true"] {
+            outline: none;
+            transition: background-color 0.2s, box-shadow 0.2s;
+            cursor: text;
+        }
+        [contenteditable="true"]:hover {
+            background-color: rgba(59, 130, 246, 0.08);
+            box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.3);
+            border-radius: 2px;
+        }
+        [contenteditable="true"]:focus {
+            background-color: rgba(59, 130, 246, 0.15);
+            box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.6);
+            border-radius: 2px;
+        }
+        [contenteditable="true"]:empty:before {
+            content: attr(data-placeholder);
+            color: #9ca3af;
+            font-style: italic;
+            pointer-events: none;
+        }
+
+        /* ====================================================
+           新聞キャンバス（絶対固定サイズ）
+           ==================================================== */
+        .paper-canvas-wrapper {
+            transform-origin: top center;
+            padding-bottom: 50px;
+        }
+        
+        .paper-canvas {
+            background-color: #fdfcf6; /* わら半紙風 */
+            /* A4用紙 (96dpi) のピクセルサイズ */
+            width: 794px;
+            height: 1123px;
+            margin: 0 auto;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            position: relative;
+            border: 1px solid #d1d5db;
+            overflow: hidden; 
+            box-sizing: border-box;
+            /* 内部レイアウト用フレックス */
+            display: flex;
+            flex-direction: column;
+            padding: 24px; /* p-6相当 */
+        }
+
+        /* 3カラムの絶対幅定義 (合計 746px + padding 48px = 794px) */
+        .col-right {
+            width: 310px;
+            border-left: 1px solid #9ca3af;
+            padding-right: 12px;
+            display: flex;
+            flex-direction: column;
+        }
+        .col-center {
+            width: 250px;
+            border-left: 1px solid #9ca3af;
+            padding-left: 12px;
+            padding-right: 12px;
+            display: flex;
+            flex-direction: column;
+        }
+        .col-left {
+            width: 186px;
+            padding-left: 12px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 画面幅が狭い場合の縮小表示 */
+        @media screen and (max-width: 820px) {
+            .paper-canvas-wrapper {
+                transform: scale(calc(100vw / 840));
+                transform-origin: top left;
+                width: 794px; /* ラッパー自体は幅を確保 */
+                height: 1123px;
+            }
+        }
+
+        /* 文字方向の設定 */
+        .vertical-text {
+            writing-mode: vertical-rl;
+            text-orientation: upright;
+            line-height: 1.6;
+        }
+        .horizontal-text {
+            writing-mode: horizontal-tb;
+            line-height: 1.6;
+        }
+        
+        /* 段組み設定 */
+        .columns-1-layout { column-count: 1; column-gap: 1.5rem; column-rule: 1px solid #9ca3af; }
+        .columns-2-layout { column-count: 2; column-gap: 1.5rem; column-rule: 1px solid #9ca3af; }
+        .columns-3-layout { column-count: 3; column-gap: 1.5rem; column-rule: 1px solid #9ca3af; }
+
+        .indent p {
+            text-indent: 1em;
+            margin-bottom: 0.5em;
+            text-align: justify;
+        }
+        .lead-text {
+            font-family: 'Noto Sans JP', sans-serif;
+            font-weight: 700;
+            line-height: 1.5;
+            text-align: justify;
+        }
+
+        /* 画像アップロード枠 */
+        .img-upload-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background-color: #f3f4f6;
+            background-size: cover;
+            background-position: center;
+            border: 1px dashed #9ca3af;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .img-upload-container:hover {
+            border-color: #3b82f6;
+            background-color: #e0e7ff;
+        }
+        .img-upload-container.has-image { border: 1px solid #6b7280; }
+        .img-upload-container.has-image .placeholder-ui { display: none; }
+
+        .border-double-thick {
+            border-top: 4px double #111827;
+            border-bottom: 4px double #111827;
+        }
+
+        /* レゴブロック用：リサイズ可能なラッパー */
+        .content-block {
+            position: relative;
+            margin-bottom: 0.5rem;
+        }
+        .resizable-wrap {
+            resize: both;
+            overflow: hidden;
+            position: relative;
+            border: 1px dashed transparent;
+            transition: border-color 0.2s;
+            min-height: 40px;
+            min-width: 40px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .content-block:hover .resizable-wrap {
+            border-color: #9ca3af;
+        }
+        .resizable-wrap::-webkit-resizer {
+            background-image: linear-gradient(135deg, transparent 50%, #3b82f6 50%);
+            background-size: 100% 100%;
+            background-repeat: no-repeat;
+        }
+
+        /* ブロック操作ボタン */
+        .block-controls {
+            display: none;
+            position: absolute;
+            top: -12px;
+            right: 0px;
+            background: white;
+            border: 1px solid #d1d5db;
+            border-radius: 4px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            z-index: 50;
+            padding: 2px;
+        }
+        .content-block:hover .block-controls {
+            display: flex;
+            gap: 2px;
+        }
+        .block-btn {
+            padding: 4px;
+            cursor: pointer;
+            border-radius: 2px;
+            color: #4b5563;
+        }
+        .block-btn:hover { background-color: #f3f4f6; }
+        .block-btn.delete:hover { color: #ef4444; background-color: #fee2e2; }
+
+        /* ====================================================
+           印刷時の厳密な設定 (CSS上書き合戦に勝つ)
+           ==================================================== */
+        @media print {
+            @page { 
+                size: A4 portrait; 
+                margin: 0mm; 
+            }
+            html, body {
+                width: 210mm;
+                height: 297mm;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: white !important;
+            }
+            .no-print, .add-block-container, .block-controls { 
+                display: none !important; 
+            }
+            /* 縮小表示のリセット */
+            .paper-canvas-wrapper {
+                transform: none !important;
+                width: 100% !important;
+                height: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .paper-canvas {
+                box-shadow: none !important; 
+                border: none !important;
+                width: 794px !important; 
+                height: 1123px !important; 
+                margin: 0 !important;
+                padding: 24px !important;
+                page-break-after: avoid;
+                page-break-before: avoid;
+                position: absolute;
+                top: 0;
+                left: 0;
+            }
+            /* カラム幅の強制維持 */
+            .col-right { width: 310px !important; }
+            .col-center { width: 250px !important; }
+            .col-left { width: 186px !important; }
+            
+            /* 編集ツール非表示 */
+            .resizable-wrap { 
+                border-color: transparent !important; 
+                resize: none !important; 
+            }
+            [contenteditable] {
+                outline: none !important;
+            }
+            [contenteditable="true"]:empty:before { 
+                display: none !important; 
+            }
+            .img-upload-container { 
+                border: 1px solid #6b7280 !important; 
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen py-4 px-2 sm:px-8 flex flex-col items-center overflow-x-hidden">
+
+    <!-- コントロールパネル -->
+    <div class="no-print w-full max-w-4xl bg-white rounded-lg shadow-md p-4 mb-6 flex flex-col z-10 sticky top-2 border border-gray-200">
+        <div class="flex flex-col sm:flex-row items-center justify-between">
+            <div>
+                <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                    <i data-lucide="newspaper" class="w-6 h-6 text-blue-600"></i>
+                    新聞メーカー（完全固定レイアウト版）
+                </h1>
+                <p class="text-xs text-gray-600 mt-1">
+                    レイアウト崩れを防ぐため、幅を完全に固定しています。印刷時は「A4・余白なし」を選択してください。
+                </p>
+            </div>
+            <button onclick="showPrintGuide()" class="mt-3 sm:mt-0 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded shadow flex items-center gap-2 transition-colors">
+                <i data-lucide="printer" class="w-4 h-4"></i> PDF保存 / 印刷
+            </button>
+        </div>
+        
+        <!-- 編集ツールバー -->
+        <div class="mt-3 pt-3 border-t border-gray-200 flex flex-wrap items-center gap-3 sm:gap-6 text-sm">
+            <!-- テキスト装飾 -->
+            <div class="flex items-center gap-2">
+                <span class="text-gray-600 font-bold text-xs">装飾:</span>
+                <div class="flex gap-1 bg-gray-100 p-1 rounded border border-gray-300 items-center">
+                    <button onmousedown="event.preventDefault(); document.execCommand('underline', false, null);" class="px-2 py-1.5 hover:bg-white rounded text-gray-700 font-bold flex items-center" title="下線">
+                        <i data-lucide="underline" class="w-4 h-4"></i>
+                    </button>
+                    <div class="w-px h-5 bg-gray-300 mx-1"></div>
+                    <button onmousedown="event.preventDefault(); document.execCommand('foreColor', false, '#dc2626');" class="px-2 py-1 hover:bg-white rounded text-red-600 font-bold text-xs" title="赤文字">A</button>
+                    <button onmousedown="event.preventDefault(); document.execCommand('foreColor', false, '#2563eb');" class="px-2 py-1 hover:bg-white rounded text-blue-600 font-bold text-xs" title="青文字">A</button>
+                    <button onmousedown="event.preventDefault(); document.execCommand('foreColor', false, '#111827');" class="px-2 py-1 hover:bg-white rounded text-gray-900 font-bold text-xs" title="黒文字">A</button>
+                    <div class="w-px h-5 bg-gray-300 mx-1"></div>
+                    <button onmousedown="event.preventDefault(); document.execCommand('removeFormat', false, null);" class="px-2 py-1.5 hover:bg-white rounded text-gray-700 flex items-center gap-1" title="装飾クリア">
+                        <i data-lucide="eraser" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- レイアウト変更 -->
+            <div class="flex items-center gap-2">
+                <span class="text-gray-600 font-bold text-xs">枠設定:</span>
+                <div class="flex gap-1 bg-gray-100 p-1 rounded border border-gray-300 items-center">
+                    <button onmousedown="event.preventDefault(); toggleWritingMode();" class="px-3 py-1.5 hover:bg-white rounded text-gray-700 flex items-center gap-1 font-bold text-xs shadow-sm" title="縦書き/横書きを切り替え">
+                        縦/横
+                    </button>
+                </div>
+                <!-- 段組み変更 -->
+                <span class="text-gray-600 font-bold text-xs ml-2">段組み:</span>
+                <div class="flex gap-1 bg-gray-100 p-1 rounded border border-gray-300 items-center">
+                    <button onmousedown="event.preventDefault(); setColumns(1);" class="px-2 py-1 hover:bg-white rounded text-gray-700 font-bold text-xs">1段</button>
+                    <button onmousedown="event.preventDefault(); setColumns(2);" class="px-2 py-1 hover:bg-white rounded text-gray-700 font-bold text-xs">2段</button>
+                    <button onmousedown="event.preventDefault(); setColumns(3);" class="px-2 py-1 hover:bg-white rounded text-gray-700 font-bold text-xs">3段</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- キャンバスエリア -->
+    <div class="w-full flex justify-center">
+        <div class="paper-canvas-wrapper">
+            <div id="newspaper" class="paper-canvas">
+                
+                <!-- ================= ヘッダー部 ================= -->
+                <div class="border-double-thick mb-3 pb-2 pt-2 flex flex-row-reverse" style="min-height: 120px; flex-shrink: 0;">
+                    <!-- 右側：題字 -->
+                    <div class="w-24 border-l-2 border-gray-800 pl-2 ml-3 flex flex-col items-center justify-start flex-shrink-0">
+                        <div contenteditable="true" data-placeholder="題字" class="text-5xl font-black tracking-widest text-gray-900 font-serif vertical-text mt-1" style="letter-spacing: 0.1em;">
+                            みらい新聞
+                        </div>
+                    </div>
+                    <!-- 中央：発行情報 -->
+                    <div class="w-32 border-l border-gray-400 pl-3 pr-3 flex flex-col justify-center text-sm text-gray-700 flex-shrink-0">
+                        <div contenteditable="true" data-placeholder="第〇〇号" class="text-right font-bold mb-3 horizontal-text">
+                            第 12345 号
+                        </div>
+                        <div contenteditable="true" data-placeholder="日付" class="font-bold text-gray-900 leading-tight text-right text-base horizontal-text">
+                            2026年<br>2月12日
+                        </div>
+                    </div>
+                    <!-- 左側：アタマ記事 -->
+                    <div class="flex-grow pr-3 flex flex-col justify-start">
+                        <div class="content-block">
+                            <div class="resizable-wrap" style="height: 60px;">
+                                <h1 contenteditable="true" data-placeholder="見出しを入力" class="text-3xl font-black font-serif text-gray-900 leading-tight horizontal-text border-b-4 border-gray-800 h-full w-full overflow-hidden">
+                                    自動運転バス 市内全域で運行へ<br>
+                                    <span class="text-xl text-gray-700">来年度から 全国最大規模の取り組み</span>
+                                </h1>
+                            </div>
+                        </div>
+                        <div class="content-block">
+                            <div class="resizable-wrap" style="height: 70px;">
+                                <div contenteditable="true" data-placeholder="リード文を入力" class="bg-gray-100 p-2 text-xs lead-text border border-gray-300 horizontal-text h-full w-full overflow-hidden">
+                                    市は来年度から、AI制御による完全自動運転バスを市内全域の主要路線で運行開始すると発表した。慢性的な運転手不足の解消と、高齢者の移動手段確保が狙い。地方都市での全域導入は全国初の事例となり、注目が集まっている。
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ================= メインコンテンツ部 (3カラム・ピクセル固定) ================= -->
+                <!-- flex-row-reverse: 右から左へ配置 -->
+                <div class="flex-grow flex flex-row-reverse border-b-2 border-gray-800 pb-2 mb-2 h-full overflow-hidden">
+                    
+                    <!-- 【右カラム 310px】 -->
+                    <div class="col-right" id="col-right">
+                        
+                        <div class="content-block">
+                            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+                            <div class="resizable-wrap" style="height: 160px;">
+                                <div class="flex justify-end h-full w-full pb-2">
+                                    <h2 contenteditable="true" data-placeholder="大見出し" class="vertical-text text-3xl font-black leading-tight border-l-4 border-gray-800 pl-2 text-gray-900 h-full w-full overflow-hidden">
+                                        交通革命<br>地方再生の切り札
+                                    </h2>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="content-block">
+                            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+                            <div class="resizable-wrap" style="height: 540px;">
+                                <div contenteditable="true" data-placeholder="本文を入力..." class="vertical-text text-sm editable-columns columns-2-layout indent w-full h-full block overflow-hidden">
+                                    <p>導入される車両は、最新のミリ波レーダーとカメラを搭載したレベル４相当の電気バス（ＥＶ）。特定の条件下では運転手が乗車せずに走行が可能となる。</p>
+                                    <p>市はこれまで３年間にわたり、郊外のモデル地区で実証実験を繰り返してきた。雪道や濃霧などの悪天候下における走行データも十分に蓄積され、安全性が確認されたという。</p>
+                                    <p>市長は記者会見で「この革新的な技術が、人口減少に悩む地方都市の希望の光となる」と自信を見せた。運賃は従来のバス路線と同額に設定される予定だが、将来的にはサブスクリプション型の乗り放題プランも検討されている。</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 追加メニュー -->
+                        <div class="add-block-container mt-2 pt-2 border-t border-dashed border-gray-300 text-center relative group">
+                            <button class="text-xs font-bold bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded-full text-gray-700 flex items-center gap-1 mx-auto">
+                                <i data-lucide="plus" class="w-3 h-3"></i> 枠を追加
+                            </button>
+                            <div class="hidden group-hover:block absolute bottom-full left-1/2 transform -translate-x-1/2 mb-1 bg-white border shadow-lg rounded p-2 w-32 z-50">
+                                <button onclick="addBlock('col-right', 'heading-l')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b">大見出し</button>
+                                <button onclick="addBlock('col-right', 'heading-m')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b">中見出し</button>
+                                <button onclick="addBlock('col-right', 'text')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b">本文</button>
+                                <button onclick="addBlock('col-right', 'image')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 text-blue-600 font-bold">📷 写真</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 【中央カラム 250px】 -->
+                    <div class="col-center" id="col-center">
+                        
+                        <div class="content-block">
+                            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+                            <div class="resizable-wrap" style="height: 180px;">
+                                <div class="img-upload-container h-full w-full" onclick="this.nextElementSibling.click()">
+                                    <div class="placeholder-ui flex flex-col items-center text-gray-400">
+                                        <i data-lucide="camera" class="w-8 h-8 mb-1"></i>
+                                        <span class="text-xs font-bold">写真を選択</span>
+                                    </div>
+                                </div>
+                                <input type="file" class="hidden" accept="image/*" onchange="handleImageUpload(event)">
+                            </div>
+                            <div contenteditable="true" data-placeholder="キャプション" class="text-[10px] text-gray-600 mt-1 text-right horizontal-text w-full">
+                                ▲市庁舎前で公開された新型車両
+                            </div>
+                        </div>
+
+                        <div class="content-block">
+                            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+                            <div class="resizable-wrap" style="height: 120px;">
+                                <h2 contenteditable="true" data-placeholder="中見出し" class="vertical-text text-xl font-bold border-t border-b border-gray-500 py-1 mt-1 mb-1 h-full w-full overflow-hidden">
+                                    期待と課題<br>安全性の確保
+                                </h2>
+                            </div>
+                        </div>
+
+                        <div class="content-block">
+                            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+                            <div class="resizable-wrap" style="height: 380px;">
+                                <div contenteditable="true" data-placeholder="本文を入力..." class="vertical-text text-xs editable-columns columns-1-layout indent w-full h-full block overflow-hidden">
+                                    <p>市民の反応は概ね好意的だ。「病院への通院が楽になる」「免許返納後の足として期待している」といった声が、特に高齢者層から多く寄せられている。</p>
+                                    <p>一方で、緊急時の対応やハッキング対策など、セキュリティ面での不安を訴える意見も根強い。市は今後、各地区で住民説明会を順次開催し、丁寧に理解を求めていく方針だ。</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="add-block-container mt-2 pt-2 border-t border-dashed border-gray-300 text-center relative group">
+                            <button class="text-xs font-bold bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded-full text-gray-700 flex items-center gap-1 mx-auto">
+                                <i data-lucide="plus" class="w-3 h-3"></i> 枠を追加
+                            </button>
+                            <div class="hidden group-hover:block absolute bottom-full left-1/2 transform -translate-x-1/2 mb-1 bg-white border shadow-lg rounded p-2 w-32 z-50">
+                                <button onclick="addBlock('col-center', 'heading-m')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b">中見出し</button>
+                                <button onclick="addBlock('col-center', 'text')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b">本文</button>
+                                <button onclick="addBlock('col-center', 'image')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b text-blue-600 font-bold">📷 写真</button>
+                                <button onclick="addBlock('col-center', 'box')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50">お知らせ枠</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 【左カラム 186px】 -->
+                    <div class="col-left" id="col-left">
+                        
+                        <div class="content-block">
+                            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+                            <div class="resizable-wrap flex flex-col border border-gray-400 bg-gray-50 p-2" style="height: 600px;">
+                                <div contenteditable="true" data-placeholder="コラム名" class="text-sm font-bold border-b-2 border-gray-800 pb-1 mb-2 text-center font-serif tracking-widest horizontal-text flex-shrink-0">
+                                    ◆ 春風抄 ◆
+                                </div>
+                                <div contenteditable="true" data-placeholder="コラム本文..." class="vertical-text text-xs editable-columns columns-1-layout indent text-gray-800 flex-grow leading-relaxed block overflow-hidden w-full h-full">
+                                    <p>少年時代、夢中で読んだＳＦ小説には、チューブの中を走る車や、空飛ぶスクーターが描かれていた。２１世紀になれば、誰もがそんな乗り物で自由に移動していると信じて疑わなかった。</p>
+                                    <p>現実は想像よりも少し地味な進化を辿ったが、それでも「自動運転」という言葉には未来の響きがある。</p>
+                                    <p>ハンドルを握らない移動時間は、私たちに何をもたらすだろうか。車窓を流れる景色を愛でる余裕か、あるいは新たな退屈か。</p>
+                                    <p>便利な機械に身を委ねつつも、自らの足で大地を踏みしめる感覚だけは、忘れないようにしたいものだ。</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="add-block-container mt-2 pt-2 border-t border-dashed border-gray-300 text-center relative group">
+                            <button class="text-xs font-bold bg-gray-200 hover:bg-gray-300 px-3 py-1 rounded-full text-gray-700 flex items-center gap-1 mx-auto">
+                                <i data-lucide="plus" class="w-3 h-3"></i> 枠を追加
+                            </button>
+                            <div class="hidden group-hover:block absolute bottom-full left-1/2 transform -translate-x-1/2 mb-1 bg-white border shadow-lg rounded p-2 w-32 z-50">
+                                <button onclick="addBlock('col-left', 'heading-m')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b">中見出し</button>
+                                <button onclick="addBlock('col-left', 'text')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b">本文</button>
+                                <button onclick="addBlock('col-left', 'image')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50 border-b text-blue-600 font-bold">📷 写真</button>
+                                <button onclick="addBlock('col-left', 'column')" class="block w-full text-left px-2 py-1.5 text-xs hover:bg-blue-50">囲みコラム枠</button>
+                            </div>
+                        </div>
+                    </div>
+                    
+                </div>
+
+                <!-- ================= ボトム部 ================= -->
+                <div class="h-32 flex mt-auto border-t-2 border-gray-800 pt-2 relative z-10 flex-shrink-0">
+                    <div class="w-full border border-gray-400 flex bg-white overflow-hidden">
+                        <div class="w-1/4 img-upload-container border-none border-r border-gray-300 bg-gray-50" onclick="this.nextElementSibling.click()">
+                            <div class="placeholder-ui flex flex-col items-center text-gray-400">
+                                <i data-lucide="book-open" class="w-8 h-8 mb-1"></i>
+                                <span class="text-[10px] font-bold">表紙画像</span>
+                            </div>
+                        </div>
+                        <input type="file" class="hidden" accept="image/*" onchange="handleImageUpload(event)">
+                        <div contenteditable="true" data-placeholder="紹介文" class="w-3/4 p-3 text-xs font-sans flex flex-col horizontal-text h-full overflow-hidden">
+                            <div class="border-b border-gray-300 pb-1 mb-2 flex justify-between items-end">
+                                <strong class="text-sm text-gray-900">【今週の１冊】『未来を創る思考法』</strong>
+                                <span class="text-[10px] text-gray-500 font-normal">みらい出版 / 著：山田 太郎</span>
+                            </div>
+                            <div class="flex-grow text-gray-800" style="text-indent: 1em; text-align: justify;">
+                                急激に変化する現代社会において、私たちはどのように生きるべきか。最新のテクノロジートレンドから、日常の些細な気づきまで、幅広い視点から「未来」を生き抜くためのヒントを提示してくれる一冊。
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- 印刷ガイドモーダル -->
+    <div id="print-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex items-center justify-center z-50 no-print">
+        <div class="bg-white rounded-lg p-6 max-w-md w-full mx-4 shadow-xl">
+            <h3 class="text-lg font-bold mb-4 flex items-center gap-2"><i data-lucide="info" class="w-5 h-5 text-blue-600"></i> PDF保存のコツ</h3>
+            <p class="text-sm text-gray-700 mb-4 leading-relaxed">
+                レイアウトを維持するため、印刷画面で以下の設定を行ってください。<br><br>
+                1. <b>送信先</b>: 「<b>PDFに保存</b>」<br>
+                2. <b>用紙サイズ</b>: 「<b>A4</b>」<br>
+                3. <b>余白</b>: 「<b>なし</b>」<br>
+                4. <b>倍率</b>: 「<b>既定</b>」または「<b>100</b>」<br>
+                5. <b>背景のグラフィック</b>: チェックを入れる<br><br>
+                <span class="text-xs text-red-600 font-bold">※余白を「なし」にしないと、ページがはみ出して崩れる場合があります。</span>
+            </p>
+            <div class="flex justify-end gap-3 mt-6">
+                <button onclick="closePrintGuide()" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded text-sm font-bold">キャンセル</button>
+                <button onclick="executePrint()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm font-bold flex items-center gap-1"><i data-lucide="printer" class="w-4 h-4"></i> 印刷画面へ進む</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- テンプレート -->
+    <template id="tmpl-heading-l">
+        <div class="content-block">
+            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+            <div class="resizable-wrap" style="height: 150px;">
+                <div class="flex justify-end h-full w-full pb-2">
+                    <h2 contenteditable="true" data-placeholder="大見出し" class="vertical-text text-3xl font-black leading-tight border-l-4 border-gray-800 pl-2 text-gray-900 h-full w-full overflow-hidden">見出しを入力</h2>
+                </div>
+            </div>
+        </div>
+    </template>
+    <template id="tmpl-heading-m">
+        <div class="content-block">
+            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+            <div class="resizable-wrap" style="height: 120px;">
+                <h2 contenteditable="true" data-placeholder="中見出し" class="vertical-text text-xl font-bold border-t border-b border-gray-500 py-1 mt-1 mb-1 h-full w-full overflow-hidden">中見出しを入力</h2>
+            </div>
+        </div>
+    </template>
+    <template id="tmpl-text">
+        <div class="content-block">
+            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+            <div class="resizable-wrap" style="height: 200px;">
+                <div contenteditable="true" data-placeholder="本文を入力..." class="vertical-text text-sm editable-columns columns-1-layout indent w-full h-full block overflow-hidden">
+                    <p>本文を入力。右下でサイズ変更可。</p>
+                </div>
+            </div>
+        </div>
+    </template>
+    <template id="tmpl-image">
+        <div class="content-block">
+            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+            <div class="resizable-wrap" style="height: 160px;">
+                <div class="img-upload-container h-full w-full" onclick="this.nextElementSibling.click()">
+                    <div class="placeholder-ui flex flex-col items-center text-gray-400"><i data-lucide="camera" class="w-8 h-8 mb-1"></i><span class="text-xs font-bold">選択</span></div>
+                </div>
+                <input type="file" class="hidden" accept="image/*" onchange="handleImageUpload(event)">
+            </div>
+            <div contenteditable="true" data-placeholder="説明" class="text-[10px] text-gray-600 mt-1 text-right horizontal-text w-full">▲説明</div>
+        </div>
+    </template>
+    <template id="tmpl-box">
+        <div class="content-block">
+            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+            <div class="resizable-wrap" style="height: 100px;">
+                <div contenteditable="true" data-placeholder="お知らせ" class="border border-gray-400 p-2 my-2 bg-white text-xs font-sans text-center horizontal-text h-full w-full overflow-hidden"><strong class="text-blue-800">【見出し】</strong><br>内容</div>
+            </div>
+        </div>
+    </template>
+    <template id="tmpl-column">
+        <div class="content-block">
+            <div class="block-controls"><i data-lucide="arrow-up" class="block-btn w-6 h-6" onclick="moveBlock(this, -1)"></i><i data-lucide="arrow-down" class="block-btn w-6 h-6" onclick="moveBlock(this, 1)"></i><i data-lucide="trash-2" class="block-btn delete w-6 h-6" onclick="deleteBlock(this)"></i></div>
+            <div class="resizable-wrap flex flex-col border border-gray-400 bg-gray-50 p-2" style="height: 250px;">
+                <div contenteditable="true" data-placeholder="タイトル" class="text-sm font-bold border-b-2 border-gray-800 pb-1 mb-2 text-center font-serif tracking-widest horizontal-text flex-shrink-0">◆ タイトル ◆</div>
+                <div contenteditable="true" data-placeholder="本文..." class="vertical-text text-xs editable-columns columns-1-layout indent text-gray-800 flex-grow leading-relaxed block overflow-hidden w-full h-full"><p>本文...</p></div>
+            </div>
+        </div>
+    </template>
+
+    <script>
+        function refreshIcons() { lucide.createIcons(); }
+        refreshIcons();
+
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                const container = event.target.previousElementSibling; 
+                reader.onload = function(e) {
+                    container.style.backgroundImage = `url('${e.target.result}')`;
+                    container.classList.add('has-image');
+                }
+                reader.readAsDataURL(file);
+            }
+            event.target.value = '';
+        }
+
+        function toggleWritingMode() {
+            const selection = window.getSelection();
+            if (!selection.rangeCount) return;
+            let node = selection.anchorNode;
+            if (node.nodeType === 3) node = node.parentNode;
+            const editableDiv = node.closest('[contenteditable="true"]');
+            if (editableDiv) {
+                if (editableDiv.classList.contains('vertical-text')) {
+                    editableDiv.classList.remove('vertical-text');
+                    editableDiv.classList.add('horizontal-text');
+                } else {
+                    editableDiv.classList.remove('horizontal-text');
+                    editableDiv.classList.add('vertical-text');
+                }
+            } else alert('枠内の文字をクリックしてから押してください。');
+        }
+
+        function setColumns(count) {
+            const selection = window.getSelection();
+            if (!selection.rangeCount) return;
+            let node = selection.anchorNode;
+            if (node.nodeType === 3) node = node.parentNode;
+            const editableDiv = node.closest('.editable-columns');
+            if (editableDiv) {
+                editableDiv.classList.remove('columns-1-layout', 'columns-2-layout', 'columns-3-layout');
+                editableDiv.classList.add(`columns-${count}-layout`);
+            } else alert('本文枠をクリックしてから押してください。');
+        }
+
+        function addBlock(columnId, blockType) {
+            const column = document.getElementById(columnId);
+            const template = document.getElementById(`tmpl-${blockType}`);
+            const addBtnContainer = column.querySelector('.add-block-container');
+            if (template && addBtnContainer) {
+                const clone = template.content.cloneNode(true);
+                column.insertBefore(clone, addBtnContainer);
+                refreshIcons();
+                document.activeElement.blur();
+            }
+        }
+
+        function deleteBlock(btn) {
+            if(confirm('削除しますか？')) {
+                btn.closest('.content-block').remove();
+            }
+        }
+
+        function moveBlock(btn, direction) {
+            const block = btn.closest('.content-block');
+            const column = block.parentElement;
+            if (direction === -1) { 
+                const prev = block.previousElementSibling;
+                if (prev && prev.classList.contains('content-block')) column.insertBefore(block, prev);
+            } else if (direction === 1) { 
+                const next = block.nextElementSibling;
+                if (next && next.classList.contains('content-block')) column.insertBefore(next, block);
+            }
+        }
+
+        function showPrintGuide() { document.getElementById('print-modal').classList.remove('hidden'); }
+        function closePrintGuide() { document.getElementById('print-modal').classList.add('hidden'); }
+        function executePrint() {
+            closePrintGuide();
+            if (document.activeElement) document.activeElement.blur();
+            window.getSelection().removeAllRanges();
+            setTimeout(() => { window.print(); }, 300);
+        }
+    </script>
+</body>
+</html>
